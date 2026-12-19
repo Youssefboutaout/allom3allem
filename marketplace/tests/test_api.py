@@ -60,7 +60,7 @@ def test_create_service_request_and_whatsapp_url(client):
         category="Carpenter",
         neighborhood="Maamora",
         whatsapp="212699887766",
-        experience": 8,
+        experience=8,
         bio="Doors and MDF kitchens.",
     )
     payload = {
