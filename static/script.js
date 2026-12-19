@@ -1,8 +1,6 @@
 "use strict";
 
 const STORAGE_KEYS = {
-  workers: "allom3allem_workers_v1",
-  requests: "allom3allem_requests_v1",
   lang: "allom3allem_lang_v1"
 };
 
@@ -151,64 +149,6 @@ const CATEGORY_TO_KEY = {
   "AC & Appliances": "catAC"
 };
 
-const DEFAULT_WORKERS = [
-  {
-    id: "demo-1",
-    name: "M3allem Rachid",
-    category: "Plumber",
-    neighborhood: "Ville Haute",
-    experience: 11,
-    rating: 4.9,
-    verified: true,
-    whatsapp: "212600000001",
-    bio: "Emergency pipe leaks, water heater installation, and full bathroom plumbing."
-  },
-  {
-    id: "demo-2",
-    name: "M3allem Khalid",
-    category: "Carpenter",
-    neighborhood: "Maamora",
-    experience: 14,
-    rating: 4.8,
-    verified: true,
-    whatsapp: "212600000002",
-    bio: "Custom MDF cabinets, wooden doors, kitchen fittings, and furniture repair."
-  },
-  {
-    id: "demo-3",
-    name: "M3allem Yassine",
-    category: "Electrician",
-    neighborhood: "Saknia",
-    experience: 7,
-    rating: 4.7,
-    verified: true,
-    whatsapp: "212600000003",
-    bio: "Circuit breakers, lighting installation, and home electrical troubleshooting."
-  },
-  {
-    id: "demo-4",
-    name: "M3allem Omar",
-    category: "AC & Appliances",
-    neighborhood: "Mehdia",
-    experience: 9,
-    rating: 4.8,
-    verified: true,
-    whatsapp: "212600000004",
-    bio: "AC maintenance, gas refill, washing machine and refrigerator repairs."
-  },
-  {
-    id: "demo-5",
-    name: "M3allem Brahim",
-    category: "Painter",
-    neighborhood: "Bir Rami",
-    experience: 10,
-    rating: 4.6,
-    verified: false,
-    whatsapp: "212600000005",
-    bio: "Interior & exterior painting, decorative finishes, and damp wall treatment."
-  }
-];
-
 function safeGetStorage(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
@@ -226,22 +166,16 @@ function safeSetStorage(key, value) {
   }
 }
 
-function generateId() {
-  if (typeof crypto !== "undefined" && crypto.randomUUID) {
-    return crypto.randomUUID();
-  }
-  return `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+function getCookie(name) {
+  const match = document.cookie.match(new RegExp("(^| )" + name + "=([^;]+)"));
+  return match ? decodeURIComponent(match[2]) : "";
 }
 
 let currentLang = safeGetStorage(STORAGE_KEYS.lang, "fr");
 if (!I18N[currentLang]) currentLang = "fr";
 
-let workers = safeGetStorage(STORAGE_KEYS.workers, DEFAULT_WORKERS);
-if (!Array.isArray(workers)) workers = DEFAULT_WORKERS;
-
-let requests = safeGetStorage(STORAGE_KEYS.requests, []);
-if (!Array.isArray(requests)) requests = [];
-
+let workers = [];
+let requests = [];
 let activeCategory = "all";
 let lastFocusedElement = null;
 
@@ -254,6 +188,27 @@ const requestCountEl = document.getElementById("requestCount");
 const requestsListEl = document.getElementById("requestsList");
 const reqErrorEl = document.getElementById("reqError");
 const joinErrorEl = document.getElementById("joinError");
+
+async function loadInitialData() {
+  try {
+    const [workersRes, requestsRes] = await Promise.all([
+      fetch("/api/workers/"),
+      fetch("/api/requests/")
+    ]);
+    if (workersRes.ok) {
+      const data = await workersRes.json();
+      workers = data.workers || [];
+    }
+    if (requestsRes.ok) {
+      const data = await requestsRes.json();
+      requests = data.requests || [];
+    }
+  } catch (err) {
+    console.error("Failed to load API data:", err);
+  }
+  renderWorkers();
+  renderRequests();
+}
 
 function t(key, arg) {
   const dict = I18N[currentLang] || I18N.fr;
@@ -389,32 +344,29 @@ function renderRequests() {
 
   const fragment = document.createDocumentFragment();
 
-  requests
-    .slice()
-    .reverse()
-    .forEach((r) => {
-      const item = document.createElement("div");
-      item.className = "request-item";
+  requests.forEach((r) => {
+    const item = document.createElement("div");
+    item.className = "request-item";
 
-      const workerName = document.createElement("strong");
-      workerName.textContent = r.workerName;
+    const workerName = document.createElement("strong");
+    workerName.textContent = r.workerName;
 
-      const badge = document.createElement("span");
-      badge.className = "badge";
-      badge.style.marginInlineStart = "0.4rem";
-      badge.textContent = t(CATEGORY_TO_KEY[r.category] || r.category);
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.style.marginInlineStart = "0.4rem";
+    badge.textContent = t(CATEGORY_TO_KEY[r.category] || r.category);
 
-      const problem = document.createElement("p");
-      problem.className = "muted request-problem";
-      problem.textContent = r.problem;
+    const problem = document.createElement("p");
+    problem.className = "muted request-problem";
+    problem.textContent = r.problem;
 
-      const meta = document.createElement("small");
-      meta.className = "muted";
-      meta.textContent = `📍 ${r.address} • ${r.date}`;
+    const meta = document.createElement("small");
+    meta.className = "muted";
+    meta.textContent = `📍 ${r.address} • ${r.date}`;
 
-      item.append(workerName, badge, problem, meta);
-      fragment.appendChild(item);
-    });
+    item.append(workerName, badge, problem, meta);
+    fragment.appendChild(item);
+  });
 
   requestsListEl.appendChild(fragment);
 }
@@ -456,14 +408,11 @@ workersGrid.addEventListener("click", (e) => {
 });
 
 // Service Request Form
-document.getElementById("serviceRequestForm").addEventListener("submit", (e) => {
+document.getElementById("serviceRequestForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   reqErrorEl.classList.add("hidden");
 
-  const workerId = document.getElementById("reqWorkerId").value;
-  const worker = workers.find((w) => String(w.id) === String(workerId));
-  if (!worker) return;
-
+  const workerId = Number(document.getElementById("reqWorkerId").value);
   const clientName = document.getElementById("reqClientName").value.trim();
   const address = document.getElementById("reqAddress").value.trim();
   const problem = document.getElementById("reqProblem").value.trim();
@@ -474,31 +423,45 @@ document.getElementById("serviceRequestForm").addEventListener("submit", (e) => 
     return;
   }
 
-  const newReq = {
-    id: generateId(),
-    workerName: worker.name,
-    category: worker.category,
-    clientName,
-    address,
-    problem,
-    date: new Date().toLocaleDateString()
-  };
+  try {
+    const res = await fetch("/api/requests/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": getCookie("csrftoken")
+      },
+      body: JSON.stringify({
+        worker_id: workerId,
+        client_name: clientName,
+        address,
+        problem
+      })
+    });
 
-  requests.push(newReq);
-  safeSetStorage(STORAGE_KEYS.requests, requests);
-  renderRequests();
+    const data = await res.json();
+    if (!res.ok) {
+      reqErrorEl.textContent = data.error || t("errRequiredFields");
+      reqErrorEl.classList.remove("hidden");
+      return;
+    }
 
-  const msg = encodeURIComponent(
-    `Salam ${worker.name}, AlloM3allem:\nName: ${clientName}\nLocation: ${address}\nIssue: ${problem}`
-  );
-  window.open(`https://wa.me/${worker.whatsapp}?text=${msg}`, "_blank", "noopener,noreferrer");
+    requests.unshift(data.request);
+    renderRequests();
 
-  e.target.reset();
-  closeOverlay("requestModal");
+    if (data.whatsapp_url) {
+      window.open(data.whatsapp_url, "_blank", "noopener,noreferrer");
+    }
+
+    e.target.reset();
+    closeOverlay("requestModal");
+  } catch {
+    reqErrorEl.textContent = "Network error. Please try again.";
+    reqErrorEl.classList.remove("hidden");
+  }
 });
 
 // Join as M3allem Form
-document.getElementById("joinForm").addEventListener("submit", (e) => {
+document.getElementById("joinForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   joinErrorEl.classList.add("hidden");
 
@@ -521,24 +484,32 @@ document.getElementById("joinForm").addEventListener("submit", (e) => {
     return;
   }
 
-  const newWorker = {
-    id: generateId(),
-    name,
-    category,
-    neighborhood,
-    whatsapp,
-    experience,
-    rating: 5.0,
-    verified: false,
-    bio
-  };
+  try {
+    const res = await fetch("/api/workers/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": getCookie("csrftoken")
+      },
+      body: JSON.stringify({ name, category, neighborhood, whatsapp, experience, bio })
+    });
 
-  workers.unshift(newWorker);
-  safeSetStorage(STORAGE_KEYS.workers, workers);
-  renderWorkers();
+    const data = await res.json();
+    if (!res.ok) {
+      joinErrorEl.textContent = data.error || t("errRequiredFields");
+      joinErrorEl.classList.remove("hidden");
+      return;
+    }
 
-  e.target.reset();
-  closeOverlay("joinModal");
+    workers.unshift(data.worker);
+    renderWorkers();
+
+    e.target.reset();
+    closeOverlay("joinModal");
+  } catch {
+    joinErrorEl.textContent = "Network error. Please try again.";
+    joinErrorEl.classList.remove("hidden");
+  }
 });
 
 // Filters & Language Switcher
@@ -593,3 +564,5 @@ document.addEventListener("keydown", (e) => {
 
 // Initial Render
 applyLanguage(currentLang);
+loadInitialData();
+
