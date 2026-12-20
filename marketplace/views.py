@@ -78,6 +78,9 @@ def workers_api(request):
     except (ValueError, UnicodeDecodeError):
         return JsonResponse({"error": "Invalid JSON payload."}, status=400)
 
+    if str(payload.get("website", "")).strip():
+        return JsonResponse({"error": "Invalid submission."}, status=400)
+
     worker = Worker(
         name=str(payload.get("name", "")).strip(),
         category=str(payload.get("category", "")).strip(),
@@ -99,13 +102,20 @@ def workers_api(request):
 @require_http_methods(["GET", "POST"])
 def requests_api(request):
     if request.method == "GET":
-        recent = ServiceRequest.objects.select_related("worker")[:25]
+        if request.user.is_staff:
+            recent = ServiceRequest.objects.select_related("worker")[:25]
+        else:
+            ids = request.session.get("request_ids", [])
+            recent = ServiceRequest.objects.select_related("worker").filter(id__in=ids)[:25]
         return JsonResponse({"requests": [_serialize_request(r) for r in recent]})
 
     try:
         payload = json.loads(request.body.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         return JsonResponse({"error": "Invalid JSON payload."}, status=400)
+
+    if str(payload.get("website", "")).strip():
+        return JsonResponse({"error": "Invalid submission."}, status=400)
 
     worker = get_object_or_404(Worker, pk=payload.get("worker_id"))
     service_req = ServiceRequest(
@@ -119,6 +129,10 @@ def requests_api(request):
         service_req.save()
     except ValidationError as exc:
         return JsonResponse({"errors": exc.message_dict}, status=400)
+
+    ids = request.session.get("request_ids", [])
+    ids.append(service_req.id)
+    request.session["request_ids"] = ids[-25:]
 
     msg = quote(
         f"Salam {worker.name}, AlloM3allem:\n"
